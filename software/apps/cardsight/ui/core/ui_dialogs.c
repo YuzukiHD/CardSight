@@ -79,11 +79,11 @@ void ui_open_calibration(int32_t radius)
 	lv_obj_set_style_border_color(inner, lv_color_hex(UI_WARNING), 0);
 	lv_obj_set_style_radius(inner, ui_bar_radius(), 0);
 	lv_obj_set_pos(inner, APP_BAR_MARGIN - 3, (int32_t)ui.height - APP_BAR_MARGIN - APP_BAR_HEIGHT - 3);
-	snprintf(text, sizeof(text), "Screen corner %ld px", (long)ui.screen_radius);
+	snprintf(text, sizeof(text), T("Screen corner %ld px", "屏幕圆角 %ld px"), (long)ui.screen_radius);
 	label = make_label(ui.calibration, text, UI_TEXT);
 	lv_obj_set_style_text_font(label, &cardsight_font_20, 0);
 	lv_obj_align(label, LV_ALIGN_CENTER, 0, -14);
-	label = make_label(ui.calibration, "Left/right adjust, mid done", UI_MUTED);
+	label = make_label(ui.calibration, T("Left/right adjust, mid done", "左侧 减小   中间 完成   右侧 增大"), UI_MUTED);
 	lv_obj_align(label, LV_ALIGN_CENTER, 0, 18);
 }
 
@@ -99,6 +99,25 @@ void settings_close_event(lv_event_t *event)
 		lv_obj_delete_async(ui.settings_dialog);
 		ui.settings_dialog = NULL;
 	}
+}
+
+/**
+ * @brief Click handler that switches the interface language.
+ *
+ * @details Flips between Chinese and English, closes the settings sheet, and
+ *          schedules a rebuild so every label is recreated in the new language.
+ *
+ * @param[in] event LVGL click event; not inspected.
+ */
+void language_event(lv_event_t *event)
+{
+	(void)event;
+	cardsight_set_lang(cardsight_lang() == CARDSIGHT_LANG_ZH ? CARDSIGHT_LANG_EN : CARDSIGHT_LANG_ZH);
+	if (ui.settings_dialog != NULL) {
+		lv_obj_delete_async(ui.settings_dialog);
+		ui.settings_dialog = NULL;
+	}
+	ui_schedule_rebuild();
 }
 
 /* The sheet is built outside the input event: creating this many objects while the
@@ -132,7 +151,7 @@ void settings_open_async(void *argument)
 	ui_style_card(dialog, UI_BACKGROUND, 0);
 	lv_obj_set_style_pad_all(dialog, 0, 0);
 	disable_scroll(dialog);
-	label = make_label(dialog, "Settings", UI_TEXT);
+	label = make_label(dialog, T("Settings", "设置"), UI_TEXT);
 	lv_obj_set_style_text_font(label, &cardsight_font_20, 0);
 	lv_obj_set_pos(label, ui_margin() + 4, ui_margin());
 	list = lv_obj_create(dialog);
@@ -146,11 +165,15 @@ void settings_open_async(void *argument)
 	lv_obj_set_style_pad_hor(list, APP_EDGE_PAD, 0);
 	lv_obj_set_style_pad_row(list, 8, 0);
 	lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN);
+	button = make_button(list, T("Language: English", "语言：中文"), language_event, NULL);
+	lv_obj_set_size(button, lv_pct(100), APP_ROW_HEIGHT);
+	lv_obj_set_style_radius(button, APP_ROW_HEIGHT / 2, 0);
+	ui_glass_neutral(button);
 	label = make_label(list, "CardSight", UI_TEXT);
 	lv_obj_set_style_text_font(label, &cardsight_font_20, 0);
 	make_label(list, "YuzukiTsuru", UI_ACCENT);
 	make_label(list, "GPL-2.0-or-later", UI_MUTED);
-	button = make_bar_button(dialog, "Back", settings_close_event, (int32_t)ui.width - 2 * APP_BAR_MARGIN);
+	button = make_bar_button(dialog, T("Back", "返回"), settings_close_event, (int32_t)ui.width - 2 * APP_BAR_MARGIN);
 	lv_obj_set_pos(button, APP_BAR_MARGIN, (int32_t)ui.height - APP_BAR_MARGIN - APP_BAR_HEIGHT);
 }
 
@@ -176,17 +199,17 @@ const char *error_title(enum cardsight_request_type request)
 	switch (request) {
 	case CARDSIGHT_REQUEST_SCAN:
 	case CARDSIGHT_REQUEST_LIST:
-		return "Read failed";
+		return T("Read failed", "读取失败");
 	case CARDSIGHT_REQUEST_FORMAT:
 	case CARDSIGHT_REQUEST_LAYOUT:
-		return "Format failed";
+		return T("Format failed", "格式化失败");
 	case CARDSIGHT_REQUEST_START_DIRECT:
 	case CARDSIGHT_REQUEST_START_PROXY:
-		return "Connect failed";
+		return T("Connect failed", "连接失败");
 	case CARDSIGHT_REQUEST_STOP:
-		return "Stop failed";
+		return T("Stop failed", "停止失败");
 	default:
-		return "Operation failed";
+		return T("Operation failed", "操作失败");
 	}
 }
 
@@ -245,8 +268,8 @@ void error_open_async(void *argument)
 	lv_obj_set_pos(label, ui_margin() + 4, ui_margin());
 	card = make_glass_card(dialog, ui_margin(), APP_HEADER_HEIGHT + ui_margin(),
 		ui_wide_width(), 148, APP_CARD_RADIUS);
-	label = make_label(card, ui.model.operation[0] != '\0' ? ui.model.operation : "Operation failed",
-		UI_TEXT);
+	label = make_label(card, ui.model.operation[0] != '\0' ? ui.model.operation :
+		T("Operation failed", "操作失败"), UI_TEXT);
 	lv_obj_set_style_text_font(label, &cardsight_font_20, 0);
 	lv_obj_set_pos(label, 14, 10);
 	{
@@ -261,7 +284,7 @@ void error_open_async(void *argument)
 			lv_obj_set_pos(label, 14, y);
 			y += 24;
 		}
-		snprintf(text, sizeof(text), "Error code: %d", ui.model.error);
+		snprintf(text, sizeof(text), T("Error code: %d", "错误码: %d"), ui.model.error);
 		label = make_label(card, text, UI_MUTED);
 		lv_obj_set_pos(label, 14, y);
 		y += 24;
@@ -273,10 +296,10 @@ void error_open_async(void *argument)
 			lv_obj_set_pos(label, 14, y);
 			y += 24;
 		}
-		label = make_label(card, "Check the card and retry", UI_MUTED);
+		label = make_label(card, T("Check the card and retry", "请检查后重试"), UI_MUTED);
 		lv_obj_set_pos(label, 14, y);
 	}
-	button = make_bar_button(dialog, "Back", error_close_event,
+	button = make_bar_button(dialog, T("Back", "返回"), error_close_event,
 		(int32_t)ui.width - 2 * APP_BAR_MARGIN);
 	lv_obj_set_pos(button, APP_BAR_MARGIN, (int32_t)ui.height - APP_BAR_MARGIN - APP_BAR_HEIGHT);
 }

@@ -258,7 +258,7 @@ void cardsight_ui_refresh(void *argument)
 		lv_spinner_set_anim_params(spinner, 900, 60);
 		lv_obj_align(spinner, LV_ALIGN_LEFT_MID, 16, 0);
 		lv_obj_set_style_arc_color(spinner, lv_color_hex(UI_ACCENT), LV_PART_INDICATOR);
-		label = make_label(ui.detecting_card, "Identifying card", UI_TEXT);
+		label = make_label(ui.detecting_card, T("Identifying card", "正在识别卡"), UI_TEXT);
 		lv_obj_align(label, LV_ALIGN_LEFT_MID, 52, 0);
 		lv_obj_set_hidden(ui.detecting_card, true);
 	}

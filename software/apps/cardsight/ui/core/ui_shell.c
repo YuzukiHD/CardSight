@@ -70,7 +70,9 @@ void ui_update_backdrop(void)
 void ui_update_header(void)
 {
 	/** @brief Page title of each tab, indexed by cardsight_mode. */
-	static const char *const names[APP_TAB_COUNT] = { "Direct", "Proxy", "Disk", "Files", "Info" };
+	const char *const names[APP_TAB_COUNT] = {
+		T("Direct", "直连"), T("Proxy", "代理"), T("Disk", "磁盘"), T("Files", "文件"), T("Info", "信息")
+	};
 	char title[48];
 	char count[24] = "";
 	char status[24];
@@ -79,19 +81,19 @@ void ui_update_header(void)
 		return;
 	}
 	if (ui.layout_editor) {
-		snprintf(title, sizeof(title), "Format");
+		snprintf(title, sizeof(title), "%s", T("Format", "格式化"));
 	} else {
 		snprintf(title, sizeof(title), "%s", names[ui.mode]);
 	}
 	if (ui.model.card_detecting) {
-		snprintf(status, sizeof(status), "Identifying");
+		snprintf(status, sizeof(status), "%s", T("Identifying", "识别中"));
 	} else if (ui.model.card_present) {
 		capacity_text(ui.model.sectors, status, sizeof(status));
 	} else {
-		snprintf(status, sizeof(status), "No card");
+		snprintf(status, sizeof(status), "%s", T("No card", "无卡"));
 	}
 	if (ui.mode == CARDSIGHT_FILES && ui.files_detail && ui.model.files.valid) {
-		snprintf(count, sizeof(count), "%u items", (uint32_t)ui.model.files.total);
+		snprintf(count, sizeof(count), T("%u items", "%u 项"), (uint32_t)ui.model.files.total);
 	}
 	lv_label_set_text(ui.header_title, title);
 	lv_label_set_text(ui.header_count, count);

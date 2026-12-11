@@ -43,13 +43,13 @@ void ui_update_proxy_controls(void)
 		return;
 	}
 	if (ui.model.running) {
-		text = "Stop safely";
+		text = T("Stop safely", "安全停止");
 	} else if (ui.selected == 0U) {
-		text = "Choose a partition";
+		text = T("Choose a partition", "请选择分区");
 	} else if (selected_read_only()) {
-		text = "Start proxy (RO)";
+		text = T("Start proxy (RO)", "启动代理 只读");
 	} else {
-		text = "Start proxy (RW)";
+		text = T("Start proxy (RW)", "启动代理 读写");
 	}
 	disabled = ui.model.busy || (!ui.model.running && (!ui.model.card_present || ui.selected == 0U));
 	label = lv_obj_get_child(ui.proxy_start, -1);
@@ -161,8 +161,10 @@ static void build_partition_row(lv_obj_t *list, const struct storage_proxy_parti
 	lv_obj_t *label;
 
 	capacity_text(part->sectors, capacity, sizeof(capacity));
-	snprintf(title, sizeof(title), "P%u  %s", part->partno, part->status == 0 ? part->volume.fstype : "Unrecognized");
-	snprintf(detail, sizeof(detail), "%s%s", capacity, part->writable ? "" : " read-only");
+	snprintf(title, sizeof(title), "P%u  %s", part->partno, part->status == 0 ? part->volume.fstype :
+		T("Unrecognized", "无法识别"));
+	snprintf(detail, sizeof(detail), "%s%s", capacity, part->writable ? "" :
+		T(" read-only", " 只读"));
 	lv_obj_set_size(row, lv_pct(100), APP_PART_ROW_HEIGHT);
 	lv_obj_set_style_radius(row, APP_CARD_RADIUS, 0);
 	lv_obj_set_style_pad_all(row, 0, 0);
@@ -198,7 +200,8 @@ void build_proxy(void)
 	for (size_t index = 0U; index < ui.model.partition_count; index++) {
 		build_partition_row(list, &ui.model.partitions[index]);
 	}
-	if (ui.model.partition_count == 0U) make_label(list, ui.model.card_present ? "No usable partitions" : "Insert a card", UI_MUTED);
+	if (ui.model.partition_count == 0U) make_label(list, ui.model.card_present ?
+		T("No usable partitions", "无可用分区") : T("Insert a card", "请插入存储卡"), UI_MUTED);
 
 	ui.proxy_start = make_button(ui.content, "", start_event, NULL);
 	lv_obj_set_width(ui.proxy_start, ui_wide_width());

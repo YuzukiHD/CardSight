@@ -174,6 +174,8 @@ endif()
 
 target_compile_definitions(cardsight PRIVATE
     LV_CONF_INCLUDE_SIMPLE
+    # the board starts with the Chinese UI; the settings sheet switches to English
+    CARDSIGHT_UI_LANG_ZH=1
     CONFIG_STORAGE_PROXY_SOURCE_DISK="mmcblk0"
     CONFIG_STORAGE_PROXY_MAX_ENTRIES=8192
     CONFIG_STORAGE_PROXY_STRING_BYTES=1048576

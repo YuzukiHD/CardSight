@@ -225,6 +225,78 @@ static void save_ppm(const char *path)
 }
 
 /**
+ * @brief Find a label with an exact text below an object.
+ *
+ * @details Walks the object tree depth first, which lets the language check
+ *          look for the language button's text inside the settings sheet.
+ *
+ * @param[in] object Root of the subtree to search.
+ * @param[in] text   Exact label text to find.
+ * @return The label, or NULL when no label carries the text.
+ */
+static lv_obj_t *find_label_text(lv_obj_t *object, const char *text)
+{
+	for (uint32_t index = 0U; index < lv_obj_get_child_count(object); index++) {
+		lv_obj_t *child = lv_obj_get_child(object, (int32_t)index);
+		lv_obj_t *found;
+
+		if (lv_obj_check_type(child, &lv_label_class) &&
+		    strcmp(lv_label_get_text(child), text) == 0) {
+			return child;
+		}
+		found = find_label_text(child, text);
+		if (found != NULL) {
+			return found;
+		}
+	}
+	return NULL;
+}
+
+/**
+ * @brief Check that a font carries every UTF-8 character of a string.
+ *
+ * @details Decodes UTF-8 by hand so the check does not depend on LVGL's
+ *          internal text helpers. A missing glyph renders as a box, which is
+ *          exactly what the language self-test must catch.
+ *
+ * @param[in] font Font to inspect.
+ * @param[in] text String in UTF-8.
+ * @return True when every character has a glyph.
+ */
+static bool font_covers(const lv_font_t *font, const char *text)
+{
+	const uint8_t *cursor = (const uint8_t *)text;
+
+	while (*cursor != 0U) {
+		uint32_t codepoint;
+		uint32_t length;
+		lv_font_glyph_dsc_t description;
+
+		if (*cursor < 0x80U) {
+			codepoint = *cursor;
+			length = 1U;
+		} else if ((*cursor & 0xe0U) == 0xc0U) {
+			codepoint = *cursor & 0x1fU;
+			length = 2U;
+		} else if ((*cursor & 0xf0U) == 0xe0U) {
+			codepoint = *cursor & 0x0fU;
+			length = 3U;
+		} else {
+			codepoint = *cursor & 0x07U;
+			length = 4U;
+		}
+		for (uint32_t index = 1U; index < length; index++) {
+			codepoint = (codepoint << 6) | (cursor[index] & 0x3fU);
+		}
+		if (!lv_font_get_glyph_dsc(font, &description, codepoint, 0U)) {
+			return false;
+		}
+		cursor += length;
+	}
+	return true;
+}
+
+/**
  * @brief Render every page and interaction scene to /tmp as PPM files.
  *
  * @details Initialises LVGL in full-render mode onto the static framebuffer,
@@ -453,6 +525,102 @@ int main(void)
 				(int)lv_obj_get_style_bg_opa(row, LV_PART_MAIN),
 				(int)lv_obj_get_style_opa(row, LV_PART_MAIN));
 		}
+	}
+	/* Bilingual self-test: both page sets, the settings sheet, and the language switch. */
+	{
+		static const struct {
+			const char *tag;
+			enum cardsight_lang lang;
+			const char *title;
+			const char *button;
+		} passes[] = {
+			{ "en", CARDSIGHT_LANG_EN, "Direct", "Language: English" },
+			{ "zh", CARDSIGHT_LANG_ZH, "直连", "语言：中文" },
+		};
+		static const struct {
+			const char *name;
+			enum cardsight_mode mode;
+		} pages[] = {
+			{ "direct", CARDSIGHT_DIRECT },
+			{ "proxy", CARDSIGHT_PROXY },
+			{ "manage", CARDSIGHT_MANAGE },
+			{ "files", CARDSIGHT_FILES },
+			{ "info", CARDSIGHT_INFO },
+		};
+		int failures = 0;
+
+		/* the detecting scene left the fixture without a card; restore the full card */
+		fixture();
+		for (uint32_t pass = 0U; pass < ARRAY_SIZE(passes); pass++) {
+			cardsight_set_lang(passes[pass].lang);
+			ui.files_detail = false;
+			ui.manage_detail = false;
+			ui.layout_editor = false;
+			cardsight_ui_refresh(NULL);
+			show_page(CARDSIGHT_DIRECT);
+			printf("language %s: title=\"%s\" %s\n", passes[pass].tag,
+				lv_label_get_text(ui.header_title),
+				strcmp(lv_label_get_text(ui.header_title), passes[pass].title) == 0 ?
+					"OK" : "FAIL");
+			if (strcmp(lv_label_get_text(ui.header_title), passes[pass].title) != 0) {
+				failures++;
+			}
+			for (uint32_t page = 0U; page < ARRAY_SIZE(pages); page++) {
+				char path[64];
+
+				show_page(pages[page].mode);
+				lv_obj_invalidate(lv_screen_active());
+				lv_refr_now(display);
+				snprintf(path, sizeof(path), "/tmp/ui-%s-%s.ppm", pages[page].name,
+					passes[pass].tag);
+				save_ppm(path);
+			}
+			show_page(CARDSIGHT_DIRECT);
+			settings_open_async(NULL);
+			lv_obj_invalidate(lv_screen_active());
+			lv_refr_now(display);
+			{
+				char path[64];
+
+				snprintf(path, sizeof(path), "/tmp/ui-settings-%s.ppm", passes[pass].tag);
+				save_ppm(path);
+			}
+			printf("language %s: settings button \"%s\" %s\n", passes[pass].tag,
+				passes[pass].button,
+				find_label_text(ui.settings_dialog, passes[pass].button) != NULL ?
+					"OK" : "FAIL");
+			if (find_label_text(ui.settings_dialog, passes[pass].button) == NULL) {
+				failures++;
+			}
+			settings_close_event(NULL);
+			for (uint32_t step = 0U; step < 5U; step++) {
+				tick_ms += 10U;
+				lv_timer_handler();
+			}
+		}
+		printf("language glyphs: \"直连\" %s, \"语言：中文\" %s\n",
+			font_covers(&cardsight_font_20, "直连") ? "OK" : "FAIL",
+			font_covers(&cardsight_font_16, "语言：中文") ? "OK" : "FAIL");
+		if (!font_covers(&cardsight_font_20, "直连") ||
+		    !font_covers(&cardsight_font_16, "语言：中文")) {
+			failures++;
+		}
+		/* the tap handler must flip the language and rebuild the tree */
+		cardsight_set_lang(CARDSIGHT_LANG_EN);
+		show_page(CARDSIGHT_DIRECT);
+		language_event(NULL);
+		for (uint32_t step = 0U; step < 5U; step++) {
+			tick_ms += 10U;
+			lv_timer_handler();
+		}
+		printf("language switch: en -> %s, title=\"%s\" %s\n",
+			cardsight_lang_zh() ? "zh" : "en", lv_label_get_text(ui.header_title),
+			cardsight_lang_zh() && strcmp(lv_label_get_text(ui.header_title), "直连") == 0 ?
+				"OK" : "FAIL");
+		if (!cardsight_lang_zh() || strcmp(lv_label_get_text(ui.header_title), "直连") != 0) {
+			failures++;
+		}
+		return failures != 0 ? 1 : 0;
 	}
 	return 0;
 }

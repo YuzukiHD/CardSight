@@ -14,6 +14,14 @@ The UI interacts with the card only through the application worker. It reads a s
 posts one request at a time; it never opens the card or filesystems itself. To explore the UI
 without the board, use the simulator on the [overview page](../index.md).
 
+## Language
+
+The UI ships with Chinese and English strings. The gear button in the top-right corner opens the
+settings sheet; its language row shows the current language, `语言：中文` or `Language: English`,
+and tapping it switches every page, dialog and status message at once. The board starts in Chinese,
+while the host and WebAssembly simulators start in English. The switch is not persistent: a reset
+returns to the build's default language.
+
 ## Direct
 
 The whole card is exported as a USB mass-storage device.

@@ -40,18 +40,18 @@ static const char *direct_state(uint32_t *color)
 {
 	if (ui.model.card_detecting) {
 		*color = UI_WARNING;
-		return "Identifying card";
+		return T("Identifying card", "正在识别卡");
 	}
 	if (!ui.model.card_present) {
 		*color = UI_MUTED;
-		return "No card detected";
+		return T("No card detected", "未检测到卡");
 	}
 	if (!ui.model.running) {
 		*color = UI_ACCENT;
-		return "Ready to connect";
+		return T("Ready to connect", "准备连接");
 	}
 	*color = ui.model.configured ? UI_SUCCESS : UI_WARNING;
-	return ui.model.configured ? "Connected" : "Waiting for host";
+	return ui.model.configured ? T("Connected", "已连接") : T("Waiting for host", "等待主机");
 }
 
 /* Refresh only the live values, so a running transfer does not rebuild the page. */
@@ -80,10 +80,10 @@ void ui_update_direct(void)
 	lv_obj_set_style_text_color(ui.direct_status, lv_color_hex(color), 0);
 	lv_obj_set_style_bg_color(ui.direct_status_chip, ui_tint(color, 40), 0);
 	rate_text(ui.model.read_rate, rate);
-	snprintf(text, sizeof(text), "Read %s", rate);
+	snprintf(text, sizeof(text), T("Read %s", "读 %s"), rate);
 	lv_label_set_text(ui.rate_read, text);
 	rate_text(ui.model.write_rate, rate);
-	snprintf(text, sizeof(text), "Write %s", rate);
+	snprintf(text, sizeof(text), T("Write %s", "写 %s"), rate);
 	lv_label_set_text(ui.rate_write, text);
 }
 
@@ -173,18 +173,19 @@ void build_direct(void)
 	lv_obj_set_style_pad_column(row, 6, 0);
 	if (ui.model.card_present) {
 		make_chip(row, ui.model.table == BLK_PARTITION_TABLE_GPT ? "GPT" : "MBR", UI_MUTED);
-		snprintf(text, sizeof(text), "%u parts", (uint32_t)ui.model.partition_count);
+		snprintf(text, sizeof(text), T("%u parts", "%u 区"), (uint32_t)ui.model.partition_count);
 		make_chip(row, text, UI_MUTED);
-		make_chip(row, ui.model.card_writable ? "RW" : "RO",
+		make_chip(row, ui.model.card_writable ? T("RW", "读写") : T("RO", "只读"),
 			ui.model.card_writable ? UI_SUCCESS : UI_WARNING);
 	} else {
-		make_chip(row, "Insert a card", UI_MUTED);
+		make_chip(row, T("Insert a card", "请插入存储卡"), UI_MUTED);
 	}
 	/* fill the live values before the first frame is shown */
 	ui_update_direct();
 
 	/* the primary action is docked at the bottom of the page */
-	button = make_button(ui.content, ui.model.running ? "Stop safely" : "Connect USB", start_event, NULL);
+	button = make_button(ui.content, ui.model.running ? T("Stop safely", "安全停止") :
+		T("Connect USB", "连接 USB"), start_event, NULL);
 	lv_obj_set_width(button, ui_wide_width());
 	lv_obj_set_style_radius(button, APP_CARD_RADIUS, 0);
 	lv_obj_align(button, LV_ALIGN_BOTTOM_MID, 0, 0);

@@ -11,6 +11,7 @@
 #define CARDSIGHT_UI_PRIVATE_H
 #include "app/app.h"
 #include "ui/ui.h"
+#include "ui/i18n.h"
 #include "ui/backdrop.h"
 #include "ui/icons.h"
 #include "ui/glass.h"
@@ -311,6 +312,7 @@ void ui_update_header(void);
 void calibration_event(lv_event_t *event);
 void ui_open_calibration(int32_t radius);
 void settings_close_event(lv_event_t *event);
+void language_event(lv_event_t *event);
 void settings_open_async(void *argument);
 void settings_event(lv_event_t *event);
 const char *error_title(enum cardsight_request_type request);
