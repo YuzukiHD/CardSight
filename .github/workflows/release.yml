@@ -1,0 +1,132 @@
+# Build and attach firmware images for GitHub Releases.
+name: release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version label used in archive names (defaults to short commit SHA)
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  firmware-release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+          fetch-depth: 1
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            bison \
+            build-essential \
+            ca-certificates \
+            cmake \
+            curl \
+            flex \
+            libncurses-dev \
+            patch \
+            pkg-config
+      - name: Cache XuanTie RISC-V toolchain
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/xuantie-V3.2.0-20250627
+          key: xuantie-900-elf-newlib-x86_64-V3.2.0-20250627-80c174c6
+      - name: Install XuanTie RISC-V toolchain
+        env:
+          TOOLCHAIN_URL: https://occ-oss-prod.oss-cn-hangzhou.aliyuncs.com/resource//1751370399722/Xuantie-900-gcc-elf-newlib-x86_64-V3.2.0-20250627.tar.gz
+          TOOLCHAIN_SHA256: 80c174c6445f7565bc082d328045021862a63beddfad8c393c534e2d9523dc3b
+        run: |
+          set -euo pipefail
+          toolchain_dir="${HOME}/.cache/xuantie-V3.2.0-20250627"
+          if [ ! -x "${toolchain_dir}/bin/riscv64-unknown-elf-gcc" ]; then
+            archive="${RUNNER_TEMP}/xuantie-toolchain.tar.gz"
+            rm -rf "${toolchain_dir}"
+            mkdir -p "${toolchain_dir}"
+            curl --fail --location --retry 3 --output "${archive}" "${TOOLCHAIN_URL}"
+            echo "${TOOLCHAIN_SHA256}  ${archive}" | sha256sum --check --strict
+            tar --extract --gzip --strip-components=1 \
+              --directory "${toolchain_dir}" --file "${archive}"
+            rm -f "${archive}"
+          fi
+          "${toolchain_dir}/bin/riscv64-unknown-elf-gcc" --version | grep -F \
+            'Xuantie-900 elf newlib gcc Toolchain V3.2.0 B-20250627'
+          echo "XUANTIE_TOOLCHAIN=${toolchain_dir}" >> "${GITHUB_ENV}"
+      - name: Configure and build firmware
+        working-directory: software
+        run: |
+          cmake --preset riscv
+          cmake --build build/riscv -j"$(nproc)"
+      - name: Package release assets
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_EVENT_NAME}" = "release" ]; then
+            version="${GITHUB_REF_NAME#v}"
+          elif [ -n "${INPUT_VERSION}" ]; then
+            version="${INPUT_VERSION#v}"
+          else
+            version="${GITHUB_SHA::7}"
+          fi
+
+          fw_dir="${RUNNER_TEMP}/cardsight-firmware-${version}"
+          assets="${RUNNER_TEMP}/release-assets"
+          rm -rf "${fw_dir}" "${assets}"
+          mkdir -p "${fw_dir}" "${assets}"
+
+          for img in init_psram_efex.bin c907_boot_efex.bin cardsight.bin; do
+            test -s "software/build/riscv/images/${img}"
+            cp "software/build/riscv/images/${img}" "${fw_dir}/${img}"
+            cp "software/build/riscv/images/${img}" "${assets}/${img}"
+          done
+          if [ -f software/build/riscv/src/cardsight.elf ]; then
+            cp software/build/riscv/src/cardsight.elf "${fw_dir}/cardsight.elf"
+          else
+            test -s software/build/riscv/src/cardsight
+            cp software/build/riscv/src/cardsight "${fw_dir}/cardsight.elf"
+          fi
+          test -s software/build/riscv/cardsight.map
+          cp software/build/riscv/cardsight.map "${fw_dir}/cardsight.map"
+          (
+            cd "${fw_dir}"
+            sha256sum init_psram_efex.bin c907_boot_efex.bin cardsight.bin cardsight.elf cardsight.map > SHA256SUMS.txt
+          )
+
+          tar --create --gzip \
+            --file="${assets}/cardsight-firmware-${version}.tar.gz" \
+            --directory="${RUNNER_TEMP}" "cardsight-firmware-${version}"
+
+          (
+            cd "${assets}"
+            sha256sum \
+              init_psram_efex.bin \
+              c907_boot_efex.bin \
+              cardsight.bin \
+              "cardsight-firmware-${version}.tar.gz" \
+              > SHA256SUMS.txt
+          )
+          ls -lh "${assets}"
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: cardsight-release-assets
+          path: ${{ runner.temp }}/release-assets
+          if-no-files-found: error
+      - name: Attach assets to GitHub Release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload "${GITHUB_REF_NAME}" \
+            "${RUNNER_TEMP}/release-assets/"* \
+            --clobber

@@ -62,10 +62,14 @@ supplies a fixed card fixture and a request emulator.
 
 ## CI
 
-- `ci.yml` runs the host tests on every push and pull request.
+- `ci.yml` runs the host tests (`storage_proxy_matrix`, `lazy_proxy`, `ui_flow`) and builds the
+  RISC-V firmware on every push, pull request and manual dispatch, uploading the firmware images,
+  ELF, map file and checksums as the `cardsight-firmware` artifact.
 - Its docs job runs on non-master branches: it installs Emscripten and Doxygen, builds the site, the
   wasm UI and the API, and runs `npm run check`.
 - `docs.yml` runs on `master`, builds the same artifacts, checks links and deploys to GitHub Pages.
+- `release.yml` builds and attaches the firmware images, firmware tarball and checksums whenever a
+  GitHub Release is published.
 
 A change to a driver should add a host test when the code is register-independent. A UI change
 should be checked with `ui_sim` and the browser simulator.

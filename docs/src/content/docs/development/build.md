@@ -72,6 +72,10 @@ It is built from `docs/`; see [Maintaining](maintaining.md) for tools and comman
 
 ## CI
 
-`ci.yml` runs the host tests on every push and pull request. On non-master branches it also builds
-the docs site, the WebAssembly UI and the C API, and runs the link checker. On `master`, `docs.yml`
-does the same and deploys the site to GitHub Pages.
+`ci.yml` runs the host tests and builds the RISC-V firmware on every push, pull request and manual
+dispatch, uploading `init_psram_efex.bin`, `c907_boot_efex.bin`, `cardsight.bin`, `cardsight.elf`,
+`cardsight.map` and `SHA256SUMS.txt` as the `cardsight-firmware` workflow artifact. On non-master
+branches it also builds the docs site, the WebAssembly UI and the C API, and runs the link checker.
+On `master`, `docs.yml` does the same and deploys the site to GitHub Pages. When a GitHub Release is
+published, `release.yml` builds and attaches the firmware images, firmware tarball and
+`SHA256SUMS.txt`.
