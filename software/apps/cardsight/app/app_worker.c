@@ -265,6 +265,7 @@ void worker(void *argument)
 			if (request.type == CARDSIGHT_REQUEST_SCAN) {
 				result = card_scan_check(detail, sizeof(detail));
 			} else if (request.type == CARDSIGHT_REQUEST_START_DIRECT) {
+				usb_mass_storage_force_read_only(false);
 				result = usb_mass_storage_start_device(CONFIG_STORAGE_PROXY_SOURCE_DISK);
 			} else if (request.type == CARDSIGHT_REQUEST_START_PROXY) {
 				result = start_proxy(request.selected);

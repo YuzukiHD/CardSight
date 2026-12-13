@@ -26,9 +26,12 @@ void usb_printf(const char *format, ...) __attribute__((format(printf, 1, 2)));
 #define CONFIG_USBDEV_MAX_BUS 1
 #define CONFIG_USBDEV_REQUEST_BUFFER_LEN 512
 #define CONFIG_USBDEV_ADVANCE_DESC
-#define CONFIG_USBDEV_EP0_THREAD
-#define CONFIG_USBDEV_EP0_PRIO 4
-#define CONFIG_USBDEV_EP0_STACKSIZE 2048
+/*
+ * Keep EP0 setup handling synchronous in the MUSB ISR. With CONFIG_USBDEV_EP0_THREAD enabled,
+ * usb_dc_musb.c sets RXRDYC|DATAEND on zero-length SETUP packets (such as SET_ADDRESS) before
+ * the EP0 thread runs usbd_set_address(), so the host's Status IN finishes while FADDR is still 0
+ * and high-speed enumeration stalls/retries repeatedly whenever LVGL is redrawing.
+ */
 
 #define CONFIG_USBDEV_MSC_THREAD
 #define CONFIG_USBDEV_MSC_PRIO 4
