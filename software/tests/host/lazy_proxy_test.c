@@ -26,6 +26,7 @@
 #include <hal/blkdev.h>
 #include <vfs.h>
 
+#include "ext4.h"
 #include "storage/proxy_lazy.h"
 
 /** @brief Size of the simulated card in 512-byte sectors (160 MiB). */
@@ -44,6 +45,11 @@
 #define HUGE_FILES 50U
 /** @brief Files created in the second partition's nested directory. */
 #define EXT_FILES 12U
+/** @brief Inline (fast) ext4 symlink target stored inside the inode. */
+#define EXT_FAST_SYMLINK_TARGET "usr/bin"
+/** @brief Block-backed (slow) ext4 symlink target exceeding 60 bytes. */
+#define EXT_SLOW_SYMLINK_TARGET \
+	"/usr/share/doc/cardsight/very/long/symlink/target/exceeding/sixty/bytes.txt"
 
 /** @brief Backing store of the simulated card, allocated in main(). */
 static uint8_t *disk_data;
@@ -583,6 +589,46 @@ static void build_card(struct gendisk **disk_out)
 		snprintf(path, sizeof(path), "/src2/nested/file-%02u.bin", index);
 		CHECK(write_pattern(path, size, 3000U + index, 256U) == 0);
 	}
+	/* Linux rootfs partitions contain both fast (<60 B) and block-backed symlinks. */
+	CHECK(ext4_fsymlink(EXT_FAST_SYMLINK_TARGET, "/ext0/bin") == 0);
+	CHECK(ext4_fsymlink(EXT_SLOW_SYMLINK_TARGET, "/ext0/longlink") == 0);
+	{
+		struct vfs_stat st;
+		char text[128];
+		int fd;
+
+		CHECK(vfs_stat("/src2/bin", &st) == 0);
+		CHECK(!st.dir);
+		CHECK(st.read_only);
+		CHECK(st.size == strlen(EXT_FAST_SYMLINK_TARGET));
+		CHECK(vfs_open("/src2/bin", VFS_O_WRITE) == -EROFS);
+		fd = vfs_open("/src2/bin", VFS_O_READ);
+		CHECK(fd >= 0);
+		if (fd >= 0) {
+			CHECK(vfs_fstat(fd, &st) == 0);
+			CHECK(st.size == strlen(EXT_FAST_SYMLINK_TARGET));
+			CHECK(st.read_only);
+			CHECK(vfs_lseek(fd, 4, 0) == 4);
+			memset(text, 0, sizeof(text));
+			CHECK(vfs_read(fd, text, sizeof(text) - 1U) == 3);
+			CHECK(strcmp(text, "bin") == 0);
+			CHECK(vfs_lseek(fd, 0, 0) == 0);
+			memset(text, 0, sizeof(text));
+			CHECK(vfs_read(fd, text, sizeof(text) - 1U) ==
+				(int)strlen(EXT_FAST_SYMLINK_TARGET));
+			CHECK(strcmp(text, EXT_FAST_SYMLINK_TARGET) == 0);
+			CHECK(vfs_close(fd) == 0);
+		}
+		fd = vfs_open("/src2/longlink", VFS_O_READ);
+		CHECK(fd >= 0);
+		if (fd >= 0) {
+			memset(text, 0, sizeof(text));
+			CHECK(vfs_read(fd, text, sizeof(text) - 1U) ==
+				(int)strlen(EXT_SLOW_SYMLINK_TARGET));
+			CHECK(strcmp(text, EXT_SLOW_SYMLINK_TARGET) == 0);
+			CHECK(vfs_close(fd) == 0);
+		}
+	}
 	CHECK(vfs_umount("/src2") == 0);
 	*disk_out = disk;
 }
@@ -880,6 +926,8 @@ static void check_view_contents(struct block_device *view)
 	CHECK(directory_has("/lazy/partition1/tree/sub", "deep.bin"));
 	CHECK(directory_has("/lazy/partition2", "seed2.bin"));
 	CHECK(directory_has("/lazy/partition2", "nested"));
+	CHECK(directory_has("/lazy/partition2", "bin"));
+	CHECK(directory_has("/lazy/partition2", "longlink"));
 
 	/* More than one thousand files force a multi-cluster directory extent. */
 	CHECK(check_many_directory("/lazy/partition1/many"));
@@ -897,6 +945,19 @@ static void check_view_contents(struct block_device *view)
 	CHECK(verify_pattern("/lazy/partition1/many/f1000.bin", 100U + 1000U % 13U, 2000U) == 0);
 	CHECK(verify_pattern("/lazy/partition2/seed2.bin", 65000U, 2U) == 0);
 	CHECK(verify_pattern("/lazy/partition2/nested/file-11.bin", 300U + 11U * 37U, 3011U) == 0);
+	{
+		char link_text[128];
+
+		memset(link_text, 0, sizeof(link_text));
+		CHECK(read_text_file("/lazy/partition2/bin", link_text, sizeof(link_text)) ==
+			(int)strlen(EXT_FAST_SYMLINK_TARGET));
+		CHECK(strcmp(link_text, EXT_FAST_SYMLINK_TARGET) == 0);
+
+		memset(link_text, 0, sizeof(link_text));
+		CHECK(read_text_file("/lazy/partition2/longlink", link_text, sizeof(link_text)) ==
+			(int)strlen(EXT_SLOW_SYMLINK_TARGET));
+		CHECK(strcmp(link_text, EXT_SLOW_SYMLINK_TARGET) == 0);
+	}
 
 	check_bitmap(view, &layout);
 	/* The host sees exactly the tail as free space. */
@@ -1328,8 +1389,8 @@ static void check_source_writes(void)
 	CHECK(vfs_umount("/src1") == 0);
 
 	CHECK(vfs_mount("mmcblk0p2", "/src2", "ext") == 0);
-	/* lost+found, seed2.bin and nested; a leftover staging file would add one. */
-	CHECK(count_entries("/src2") == 3U);
+	/* lost+found, seed2.bin, nested, bin and longlink; a leftover staging file would add one. */
+	CHECK(count_entries("/src2") == 5U);
 	CHECK(verify_pattern("/src2/seed2.bin", 65000U, 2U) == 0);
 	CHECK(vfs_umount("/src2") == 0);
 }

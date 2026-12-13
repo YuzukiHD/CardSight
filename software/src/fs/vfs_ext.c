@@ -38,6 +38,8 @@
 #define EXT_MAGIC	 0xef53U
 /** @brief Sectors moved per bounce-buffer round trip. */
 #define EXT_BOUNCE_SECTORS 16U
+/** @brief Maximum symbolic link target length supported for read-only open. */
+#define EXT_SYMLINK_MAX	 4096U
 
 /**
  * @brief Everything one ext mount owns.
@@ -67,7 +69,13 @@ struct ext_mount {
 struct ext_file {
 	struct ext_mount *mount;	/**< Mount the file lives on. */
 	ext4_file file;		/**< Library file object. */
+	bool symlink;		/**< Opened read-only via ext4_readlink(). */
+	char *link_data;	/**< Symlink target text when @c symlink is true. */
+	size_t link_size;	/**< Length of @c link_data in bytes. */
+	uint64_t link_pos;	/**< Current read offset inside @c link_data. */
 };
+
+static int ext_stat_path(struct ext_mount *mount, const char *path, struct vfs_stat *st);
 
 /**
  * @brief An open directory: the mount and the library directory object.
@@ -517,6 +525,41 @@ static int ext_vfs_open(void *private_data, const char *path, uint32_t flags, vo
 		open_flags |= O_APPEND;
 	}
 	result = ext_error(ext4_fopen2(&file->file, full, open_flags));
+	if (result == -ENOENT) {
+		struct vfs_stat st;
+
+		if (ext_stat_path(mount, path, &st) == 0 && !st.dir) {
+			if ((flags & VFS_O_WRITE) != 0U) {
+				free(file);
+				return -EROFS;
+			}
+			if (st.size <= EXT_SYMLINK_MAX) {
+				size_t buf_size = st.size != 0U ? (size_t)st.size : 1U;
+				char *link_buf = malloc(buf_size);
+				size_t rcnt = 0U;
+				int link_res;
+
+				if (link_buf == NULL) {
+					free(file);
+					return -ENOMEM;
+				}
+				link_res = ext_error(ext4_readlink(full, link_buf, buf_size, &rcnt));
+				if (link_res == 0) {
+					file->mount = mount;
+					file->symlink = true;
+					file->link_data = link_buf;
+					file->link_size = rcnt;
+					file->link_pos = 0U;
+					*file_data = file;
+					return 0;
+				}
+				free(link_buf);
+				result = link_res;
+			} else {
+				result = -ENAMETOOLONG;
+			}
+		}
+	}
 	if (result != 0) {
 		free(file);
 		return result;
@@ -538,8 +581,22 @@ static int ext_vfs_read(void *file_data, void *buffer, size_t length)
 {
 	struct ext_file *file = file_data;
 	size_t got = 0U;
-	int result = ext4_fread(&file->file, buffer, length, &got);
+	int result;
 
+	if (file->symlink) {
+		size_t remain;
+		size_t copy;
+
+		if (file->link_pos >= file->link_size) {
+			return 0;
+		}
+		remain = file->link_size - (size_t)file->link_pos;
+		copy = length < remain ? length : remain;
+		memcpy(buffer, file->link_data + file->link_pos, copy);
+		file->link_pos += copy;
+		return (int)copy;
+	}
+	result = ext4_fread(&file->file, buffer, length, &got);
 	return result == EOK ? (int)got : ext_error(result);
 }
 
@@ -557,7 +614,7 @@ static int ext_vfs_write(void *file_data, const void *buffer, size_t length)
 	size_t put = 0U;
 	int result;
 
-	if (file->mount->read_only) {
+	if (file->mount->read_only || file->symlink) {
 		return -EROFS;
 	}
 	result = ext4_fwrite(&file->file, buffer, length, &put);
@@ -584,9 +641,9 @@ static int64_t ext_vfs_seek(void *file_data, int64_t offset, int whence)
 	if (whence == 0) {
 		base = 0U;
 	} else if (whence == 1) {
-		base = ext4_ftell(&file->file);
+		base = file->symlink ? file->link_pos : ext4_ftell(&file->file);
 	} else if (whence == 2) {
-		base = ext4_fsize(&file->file);
+		base = file->symlink ? file->link_size : ext4_fsize(&file->file);
 	} else {
 		return -EINVAL;
 	}
@@ -602,6 +659,13 @@ static int64_t ext_vfs_seek(void *file_data, int64_t offset, int whence)
 			return -EINVAL;
 		}
 		target = base + (uint64_t)offset;
+	}
+	if (file->symlink) {
+		if (target > file->link_size) {
+			return -EINVAL;
+		}
+		file->link_pos = target;
+		return (int64_t)file->link_pos;
 	}
 	if (ext4_fseek(&file->file, target, 0U) != EOK) {
 		return -EINVAL;
@@ -620,7 +684,8 @@ static int ext_vfs_truncate(void *file_data, uint64_t size)
 {
 	struct ext_file *file = file_data;
 
-	return file->mount->read_only ? -EROFS : ext_error(ext4_ftruncate(&file->file, size));
+	return (file->mount->read_only || file->symlink) ? -EROFS :
+		ext_error(ext4_ftruncate(&file->file, size));
 }
 
 /**
@@ -633,7 +698,8 @@ static int ext_vfs_flush(void *file_data)
 {
 	struct ext_file *file = file_data;
 
-	return file->mount->read_only ? 0 : ext_error(ext4_cache_flush(file->mount->mount_name));
+	return (file->mount->read_only || file->symlink) ? 0 :
+		ext_error(ext4_cache_flush(file->mount->mount_name));
 }
 
 /**
@@ -645,8 +711,14 @@ static int ext_vfs_flush(void *file_data)
 static int ext_vfs_close(void *file_data)
 {
 	struct ext_file *file = file_data;
-	int result = ext_error(ext4_fclose(&file->file));
+	int result;
 
+	if (file->symlink) {
+		free(file->link_data);
+		free(file);
+		return 0;
+	}
+	result = ext_error(ext4_fclose(&file->file));
 	free(file);
 	return result;
 }
@@ -663,6 +735,11 @@ static int ext_vfs_fstat(void *file_data, struct vfs_stat *st)
 	struct ext_file *file = file_data;
 
 	memset(st, 0, sizeof(*st));
+	if (file->symlink) {
+		st->size = file->link_size;
+		st->read_only = true;
+		return 0;
+	}
 	st->size = ext4_fsize(&file->file);
 	st->read_only = file->mount->read_only;
 	return 0;
@@ -710,7 +787,7 @@ static int ext_stat_path(struct ext_mount *mount, const char *path, struct vfs_s
 	st->size = st->dir ? 0U : ext4_inode_get_size(superblock, &inode);
 	/* A directory's i_size is the byte length of its directory data. */
 	st->alloc_size = st->dir ? ext4_inode_get_size(superblock, &inode) : 0U;
-	st->read_only = mount->read_only;
+	st->read_only = mount->read_only || mode == EXT4_INODE_MODE_SOFTLINK;
 	return 0;
 }
 
@@ -752,7 +829,7 @@ static int ext_stat_inode(struct ext_mount *mount, uint32_t inode_number,
 	st->size = st->dir ? 0U : ext4_inode_get_size(superblock, &inode);
 	/* A directory's i_size is the byte length of its directory data. */
 	st->alloc_size = st->dir ? ext4_inode_get_size(superblock, &inode) : 0U;
-	st->read_only = mount->read_only;
+	st->read_only = mount->read_only || mode == EXT4_INODE_MODE_SOFTLINK;
 	return 0;
 }
 
