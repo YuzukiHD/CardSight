@@ -96,6 +96,9 @@ static const char *list_error_text(int error)
  */
 static void partition_event(lv_event_t *event)
 {
+	if (ui.model.busy || !ui.model.card_present) {
+		return;
+	}
 	ui.files_partition = (uint32_t)(uintptr_t)lv_event_get_user_data(event);
 	snprintf(ui.files_path, sizeof(ui.files_path), "/");
 	ui.files_detail = true;
@@ -182,9 +185,15 @@ static void build_partitions(void)
 static void directory_event(lv_event_t *event)
 {
 	uint32_t index = (uint32_t)(uintptr_t)lv_event_get_user_data(event);
-	const struct cardsight_file_entry *entry = &ui.model.files.entries[index];
-	size_t used = strcmp(ui.files_path, "/") == 0 ? 0U : strlen(ui.files_path);
+	const struct cardsight_file_entry *entry;
+	size_t used;
 	int written;
+
+	if (ui.model.busy || index >= ui.model.files.count) {
+		return;
+	}
+	entry = &ui.model.files.entries[index];
+	used = strcmp(ui.files_path, "/") == 0 ? 0U : strlen(ui.files_path);
 
 	written = snprintf(ui.files_path + used, sizeof(ui.files_path) - used, "/%s", entry->name);
 	if (written < 0 || (size_t)written >= sizeof(ui.files_path) - used) {

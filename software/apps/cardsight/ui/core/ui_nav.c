@@ -296,13 +296,22 @@ void build_bar(void)
  */
 void show_page(enum cardsight_mode mode)
 {
+	bool leaving_subpage = ui.layout_editor || ui.manage_detail || ui.files_detail ||
+		ui.format_dialog_open;
+
 	for (uint32_t index = 0U; index < ARRAY_SIZE(ui.tiles); index++) {
 		lv_obj_set_hidden(ui.tiles[index], index != (uint32_t)mode);
 	}
 	ui.mode = mode;
-	if (ui.layout_editor || ui.manage_detail) {
+	if (leaving_subpage) {
 		ui.layout_editor = false;
 		ui.manage_detail = false;
+		ui.files_detail = false;
+		ui.format_dialog_open = false;
+		if (ui.format_dialog != NULL) {
+			lv_obj_delete_async(ui.format_dialog);
+			ui.format_dialog = NULL;
+		}
 		ui_schedule_rebuild();
 	}
 	ui.content = ui.tiles[(uint32_t)mode];

@@ -120,17 +120,18 @@ void cardsight_ui_refresh(void *argument)
 
 	(void)argument;
 	cardsight_snapshot(&ui.model);
-	/* a missing card cannot stay in the Files detail view */
+	/* a missing card cannot stay in card-specific sub-pages or keep stale selection */
 	if (!ui.model.card_present) {
 		ui.files_detail = false;
+		ui.manage_detail = false;
+		ui.layout_editor = false;
+		ui.format_dialog_open = false;
+		ui.selected = 0U;
+		ui.selection_initialized = false;
+		ui.layout_sectors = 0U;
+		ui.layout_count = 0U;
 	}
-	/* initial selection: every partition that exists */
-	if (!ui.selection_initialized && ui.model.partition_count != 0U) {
-		for (size_t index = 0; index < ui.model.partition_count; index++)
-			ui.selected |= 1U << (ui.model.partitions[index].partno - 1U);
-		ui.selection_initialized = true;
-	}
-	/* a different size means a different card; reset the per-card view state */
+	/* a different size means a different card; reset per-card view state before auto-select */
 	if (ui.model.card_present && (ui.layout_count == 0U || ui.layout_sectors != ui.model.sectors)) {
 		/* A different card: its size, partitions and selection are not the old card's. */
 		default_layout();
@@ -141,8 +142,25 @@ void cardsight_ui_refresh(void *argument)
 			ui.layout_editor = false;
 			ui.manage_detail = false;
 			ui.files_detail = false;
+			ui.format_dialog_open = false;
 		}
 		ui.layout_sectors = ui.model.sectors;
+	}
+	/* initial selection: every partition that exists, and drop bits for removed partitions */
+	if (ui.model.partition_count != 0U) {
+		uint32_t valid_mask = 0U;
+
+		for (size_t index = 0; index < ui.model.partition_count; index++) {
+			valid_mask |= 1U << (ui.model.partitions[index].partno - 1U);
+		}
+		if (!ui.selection_initialized) {
+			ui.selected = valid_mask;
+			ui.selection_initialized = true;
+		} else {
+			ui.selected &= valid_mask;
+		}
+	} else {
+		ui.selected = 0U;
 	}
 	/* read the panel geometry so the layout follows rotation */
 	if (sunxi_display_get_info(&display_info) == 0) {
@@ -299,6 +317,7 @@ void cardsight_ui_runtime(void *argument)
 {
 	(void)argument;
 	cardsight_snapshot(&ui.model);
+	ui_update_header();
 	ui_update_direct();
 	ui_update_proxy_controls();
 	ui_update_progress();

@@ -18,6 +18,9 @@
 void layout_open_event(lv_event_t *event)
 {
 	(void)event;
+	if (ui.model.busy || !ui.model.card_present) {
+		return;
+	}
 	ui.layout_editor = true;
 	ui_schedule_rebuild();
 }

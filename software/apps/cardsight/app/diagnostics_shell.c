@@ -42,8 +42,11 @@ static void ui_select_page_callback(void *argument)
 	bool rebuild;
 
 	(void)argument;
-	rebuild = ui.layout_editor != ui_requested_layout || ui.manage_detail;
+	rebuild = ui.layout_editor != ui_requested_layout || ui.manage_detail || ui.files_detail ||
+		ui.format_dialog_open;
 	ui.manage_detail = false;
+	ui.files_detail = false;
+	ui.format_dialog_open = false;
 	ui.mode = ui_requested_mode;
 	ui.layout_editor = ui_requested_layout;
 	if (rebuild) {
@@ -84,24 +87,87 @@ static void ui_radius_callback(void *argument)
 static void ui_selftest_callback(void *argument)
 {
 	/** @brief Page names in the order their modes are enumerated. */
-	static const char *names[] = { "direct", "proxy", "disk", "info" };
+	static const char *const names[APP_TAB_COUNT] = { "direct", "proxy", "disk", "files", "info" };
+	static const enum cardsight_lang langs[] = { CARDSIGHT_LANG_ZH, CARDSIGHT_LANG_EN };
 	enum cardsight_mode saved_mode;
+	enum cardsight_lang saved_lang;
 	bool saved_layout;
+	bool saved_manage_detail;
+	bool saved_files_detail;
+	uint32_t saved_manage_partition;
+	uint32_t saved_files_partition;
+	char saved_files_path[VFS_PATH_MAX];
 	int failures = 0;
 
 	(void)argument;
 	saved_mode = ui.mode;
+	saved_lang = cardsight_lang();
 	saved_layout = ui.layout_editor;
-	for (uint32_t index = 0U; index < ARRAY_SIZE(names); index++) {
-		show_page((enum cardsight_mode)index);
-		validate_active_page(names[index], &failures);
+	saved_manage_detail = ui.manage_detail;
+	saved_files_detail = ui.files_detail;
+	saved_manage_partition = ui.manage_partition;
+	saved_files_partition = ui.files_partition;
+	snprintf(saved_files_path, sizeof(saved_files_path), "%s", ui.files_path);
+
+	for (uint32_t lang_idx = 0U; lang_idx < ARRAY_SIZE(langs); lang_idx++) {
+		cardsight_set_lang(langs[lang_idx]);
+		ui.layout_editor = false;
+		ui.manage_detail = false;
+		ui.files_detail = false;
+		cardsight_ui_refresh(NULL);
+		for (uint32_t index = 0U; index < ARRAY_SIZE(names); index++) {
+			show_page((enum cardsight_mode)index);
+			validate_active_page(names[index], &failures);
+		}
 	}
+	cardsight_set_lang(saved_lang);
 	ui.mode = CARDSIGHT_MANAGE;
 	ui.layout_editor = true;
+	ui.manage_detail = false;
+	ui.files_detail = false;
 	cardsight_ui_refresh(NULL);
 	validate_active_page("layout", &failures);
+	ui.layout_editor = false;
+
+	if (ui.model.card_present && ui.model.partition_count > 0U) {
+		ui.mode = CARDSIGHT_MANAGE;
+		ui.manage_partition = ui.model.partitions[0].partno;
+		ui.manage_detail = true;
+		cardsight_ui_refresh(NULL);
+		validate_active_page("manage-detail", &failures);
+		ui.manage_detail = false;
+
+		ui.mode = CARDSIGHT_FILES;
+		ui.files_partition = ui.model.partitions[0].partno;
+		snprintf(ui.files_path, sizeof(ui.files_path), "/");
+		ui.files_detail = true;
+		cardsight_ui_refresh(NULL);
+		validate_active_page("files-detail", &failures);
+		ui.files_detail = false;
+	}
+
+	ui.mode = CARDSIGHT_DIRECT;
+	cardsight_ui_refresh(NULL);
+	settings_open_async(NULL);
+	if (ui.settings_dialog == NULL) {
+		pr_err("UI test settings: dialog not created\n");
+		failures++;
+	} else {
+		failures += cardsight_validate_ui();
+		settings_close_event(NULL);
+	}
+
+	failures += ui_list_fades_check();
+	failures += lvgl_port_check_buffer() != 0 ? 1 : 0;
+
 	ui.mode = saved_mode;
 	ui.layout_editor = saved_layout;
+	ui.manage_detail = saved_manage_detail;
+	ui.files_detail = saved_files_detail;
+	ui.manage_partition = saved_manage_partition;
+	ui.files_partition = saved_files_partition;
+	snprintf(ui.files_path, sizeof(ui.files_path), "%s", saved_files_path);
+	cardsight_set_lang(saved_lang);
 	cardsight_ui_refresh(NULL);
 	ui_command_result = failures == 0 ? 0 : -EINVAL;
 	up(&ui_command_done);
@@ -216,6 +282,44 @@ static int command_cardsight(int argc, char **argv)
 			printf("USB whole disk %s: %d\n", result == 0 ? "started" : "failed", result);
 			return result;
 		}
+		if (strcmp(argv[2], "status") == 0) {
+			extern void usb_platform_dump_status(void);
+			struct usb_mass_storage_stats stats;
+
+			usb_mass_storage_get_stats(&stats);
+			printf("usb msc: running=%d configured=%d err=%d rx=%llu tx=%llu\n",
+				(int)usb_mass_storage_running(),
+				(int)usb_mass_storage_configured(),
+				usb_mass_storage_last_error(),
+				(unsigned long long)stats.bytes_read,
+				(unsigned long long)stats.bytes_written);
+			usb_platform_dump_status();
+			return 0;
+		}
+		if (strcmp(argv[2], "direct") == 0) {
+			struct cardsight_request req = { .type = CARDSIGHT_REQUEST_START_DIRECT };
+
+			send_request(&req);
+			printf("USB direct start requested\n");
+			return 0;
+		}
+		if (strcmp(argv[2], "proxy") == 0) {
+			struct cardsight_request req = {
+				.type = CARDSIGHT_REQUEST_START_PROXY,
+				.selected = ui.selected != 0U ? ui.selected : 1U,
+			};
+
+			send_request(&req);
+			printf("USB proxy start requested (mask 0x%x)\n", (unsigned int)req.selected);
+			return 0;
+		}
+		if (strcmp(argv[2], "stop") == 0) {
+			struct cardsight_request req = { .type = CARDSIGHT_REQUEST_STOP };
+
+			send_request(&req);
+			printf("USB stop requested\n");
+			return 0;
+		}
 		if (strcmp(argv[2], "on") != 0) {
 			return -EINVAL;
 		}
@@ -242,8 +346,10 @@ static int command_cardsight(int argc, char **argv)
 			ui_requested_mode = CARDSIGHT_DIRECT;
 		} else if (strcmp(argv[2], "proxy") == 0) {
 			ui_requested_mode = CARDSIGHT_PROXY;
-		} else if (strcmp(argv[2], "disk") == 0) {
+		} else if (strcmp(argv[2], "disk") == 0 || strcmp(argv[2], "manage") == 0) {
 			ui_requested_mode = CARDSIGHT_MANAGE;
+		} else if (strcmp(argv[2], "files") == 0) {
+			ui_requested_mode = CARDSIGHT_FILES;
 		} else if (strcmp(argv[2], "info") == 0) {
 			ui_requested_mode = CARDSIGHT_INFO;
 		} else if (strcmp(argv[2], "layout") == 0) {
@@ -303,12 +409,12 @@ static int command_cardsight(int argc, char **argv)
 		}
 		return ui_command_result;
 	}
-	printf("cardsight page <direct|proxy|disk|info|layout> | radius [px] | ui-test | memtest [n] | memcheck | usb-test | usb <on|off|disk>\n");
+	printf("cardsight page <direct|proxy|disk|files|info|layout> | radius [px] | ui-test | memtest [n] | memcheck | usb-test | usb <on|off|disk|direct|proxy|stop>\n");
 	return -EINVAL;
 }
 
 /** @brief Register @c cardsight as a shell command with its usage text. */
-SHELL_CMD(cardsight, "cardsight page <name> | radius [px] | ui-test | memtest [n] | memcheck | usb-test | usb <on|off|disk>: board diagnostics", command_cardsight);
+SHELL_CMD(cardsight, "cardsight page <name> | radius [px] | ui-test | memtest [n] | memcheck | usb-test | usb <on|off|disk|direct|proxy|stop>: board diagnostics", command_cardsight);
 #endif
 
 /**

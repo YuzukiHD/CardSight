@@ -110,3 +110,24 @@ target_include_directories(ui_sim PRIVATE
 target_compile_definitions(ui_sim PRIVATE LV_CONF_INCLUDE_SIMPLE=1)
 target_compile_options(ui_sim PRIVATE -w)
 target_link_libraries(ui_sim PRIVATE m)
+
+add_executable(test_ui_flow
+    ${CS_LVGL_SIM_SOURCES}
+    ${CS_UI_SIM_SOURCES}
+    ${CS_ROOT}/apps/cardsight/app/diagnostics_validate.c
+    ${CS_ROOT}/src/kernel/size.c
+    ui_flow_test.c
+)
+target_include_directories(test_ui_flow PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/stubs
+    ${CS_ROOT}/include
+    ${CS_ROOT}/src
+    ${CS_ROOT}/src/gui
+    ${CS_ROOT}/apps/cardsight
+    ${CS_ROOT}/third_party/LVGL
+)
+target_compile_definitions(test_ui_flow PRIVATE LV_CONF_INCLUDE_SIMPLE=1)
+target_compile_options(test_ui_flow PRIVATE -w)
+target_link_libraries(test_ui_flow PRIVATE m)
+
+add_test(NAME ui_flow COMMAND test_ui_flow)

@@ -228,7 +228,6 @@ void error_close_event(lv_event_t *event)
 	if (ui.error_dialog != NULL) {
 		lv_obj_delete_async(ui.error_dialog);
 		ui.error_dialog = NULL;
-	ui.detecting_card = NULL;
 	}
 }
 

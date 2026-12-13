@@ -179,6 +179,8 @@ int cardsight_validate_ui(void)
 	int failures = 0;
 	validate_active_page("active", &failures);
 	if (ui.format_dialog != NULL) validate_object_tree(ui.format_dialog, "format", &failures);
+	if (ui.settings_dialog != NULL) validate_object_tree(ui.settings_dialog, "settings", &failures);
+	if (ui.error_dialog != NULL) validate_object_tree(ui.error_dialog, "error", &failures);
 	if (ui.banner != NULL) validate_object_tree(ui.banner, "banner", &failures);
 	return failures;
 }

@@ -20,6 +20,9 @@
  */
 static void manage_partition_event(lv_event_t *event)
 {
+	if (ui.model.busy || !ui.model.card_present) {
+		return;
+	}
 	ui.manage_partition = (uint32_t)(uintptr_t)lv_event_get_user_data(event);
 	ui.manage_detail = true;
 	ui_schedule_rebuild();
@@ -36,6 +39,9 @@ static void manage_partition_event(lv_event_t *event)
  */
 static void format_choose_event(lv_event_t *event)
 {
+	if (ui.model.busy || ui.format_dialog != NULL) {
+		return;
+	}
 	ui.format_content = (enum blk_partition_content)(uintptr_t)lv_event_get_user_data(event);
 	ui.format_dialog_open = true;
 	build_format_dialog();
